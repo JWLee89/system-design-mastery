@@ -13,7 +13,7 @@ use std::io::Write;
 #[allow(unused_imports)]
 pub(crate) use args::{parse_count, parse_duration_ms};
 
-const HELP: &str = "usage: sdm gen <users|products|orders|order-items|events|keys|urls|metrics|messages|graph|trace> [flags]
+const HELP: &str = "usage: sdm gen <users|products|orders|order-items|events|keys|urls|metrics|messages|graph|trace|tree> [flags]
 common: --count N (5m, 10k) --seed S (42) --format csv|ndjson|sql|tsv (csv) --out PATH (- = stdout)
         --header/--no-header --table NAME (sql) --start-id N (1)
 users:       --country-skew zipf:S|uniform (zipf:1.1) --since 2020-01-01 --until 2026-01-01
@@ -26,6 +26,7 @@ urls:        --dup-rate 0.1 --users N   (code = unique base62, length 7)
 metrics:     --hosts H --metrics M --interval 10s --anomaly host=h3,at=2h,len=10m,kind=spike|drop|stuck
 messages:    --rooms R --users U --room-skew zipf:S --rate-per-sec
 graph:       --users N --avg-follows F --followee-skew zipf:S (rows = edges; --count ignored)
+tree:        --nodes N --fanout F (3)  columns id,parent_id,name,depth (root parent NULL)
 trace:       --kind shortener|feed|catalog|chat|payments --rate-per-sec R --duration D --keyspace K
 Output is byte-identical for the same flags and --seed. Zipf uses rejection-inversion (O(1) memory).";
 
@@ -60,6 +61,7 @@ pub fn gen_to(argv: &[String], w: Option<Box<dyn Write>>) -> Result<(), String> 
         "messages" => stream::messages(&a, w),
         "graph" => stream::graph(&a, w),
         "trace" => stream::trace(&a, w),
+        "tree" => tables::tree(&a, w),
         o => Err(format!("usage: unknown gen subcommand '{o}'")),
     }
 }

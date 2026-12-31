@@ -24,6 +24,7 @@ Common flags: `--count N`, `--seed S`, `--format csv|ndjson|sql|tsv` (default cs
 | `gen keys` | key access trace | `ts_offset_ms,op,key` | `--keyspace K --dist zipf:S|uniform|latest|hotset:frac:prob --read-ratio 0.95`; for caching/sharding labs |
 | `gen messages` | chat messages | `id,room_id,sender_id,ts,body_len,body` | `--rooms R --users U --room-skew zipf:S` |
 | `gen graph` | follow graph edges | `follower_id,followee_id,created_at` | `--users N --avg-follows F --followee-skew zipf:S` (celebrity accounts); for feed fan-out labs |
+| `gen tree` | complete F-ary tree | `id,parent_id,name,depth` | `--nodes N --fanout F` (default 3); root has NULL parent; node i has parent `(i-2)/F+1`; csv/sql/ndjson |
 | `gen trace` | request trace for replay | `ts_offset_ms,method,path,body_len,user_id` | `--kind shortener|feed|catalog|chat|payments`, `--rate-per-sec`, `--duration`; consumable by `sdm load http --trace` |
 
 Statistical guarantees (documented in `sdm gen --help`): zipf sampling uses rejection-inversion; given the same
@@ -96,4 +97,4 @@ Response header `X-Backend: NAME`. Stats: served, in_flight, queue_depth, reject
 ## Implementation notes
 * `sdm proxy` latency is applied per chunk in each direction, so one request plus its response costs at least 2x `latency_ms`.
 * `sdm sim replication`: `--failure-rate` is per node per second; `--mttr` is mean time to repair.
-* Not implemented yet: `sdm load tcp`. Check `scripts/check_sdm_flags.py` for flags used in module docs that the CLI lacks.
+* `sdm load tcp` implements `--addr --payload-file --rps/--rps-profile --duration --concurrency --warmup --timeout --keepalive --report --interval --out`; only these. Check `scripts/check_sdm_flags.py` for flags used in module docs that the CLI lacks.

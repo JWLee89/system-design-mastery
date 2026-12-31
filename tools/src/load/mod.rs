@@ -27,6 +27,17 @@ const HELP: &str = "usage: sdm load http --url http://HOST:PORT[/path] [options]
   --timeout 2s  --keepalive on|off  --report json|text  --interval 1s  --out FILE (per-request JSON lines)
 Open loop: requests are scheduled at the target rate regardless of responses; latency = completion - intended send.";
 
+const TCP_HELP: &str = "usage: sdm load tcp --addr HOST:PORT --payload-file F [options]
+  Raw TCP echo load: each request writes the payload file's bytes and waits for the same number of bytes back.
+  --rps R | --rps-profile \"0s:100,30s:500\"   --duration 10s   --warmup 0s   --concurrency 256
+  --timeout 2s  --keepalive on|off  --report json|text  --interval 1s  --out FILE
+Open loop, same report as load http (a successful echo is counted as status 200).";
+
+const TCP_FLAGS: &[&str] = &[
+    "addr", "payload-file", "rps", "rps-profile", "duration", "concurrency", "timeout", "warmup", "keepalive", "report", "interval",
+    "out", "seed",
+];
+
 const FLAGS: &[&str] = &[
     "url", "rps", "rps-profile", "duration", "concurrency", "method", "path-file", "trace", "body-file", "header", "timeout",
     "warmup", "keepalive", "report", "interval", "out", "seed",
@@ -39,7 +50,13 @@ pub fn run(argv: Vec<String>) -> Result<(), String> {
             println!("{HELP}");
             return Ok(());
         }
-        Some("tcp") => return Err("sdm load tcp is not implemented yet".into()),
+        Some("tcp") => {
+            if argv.iter().any(|a| a == "--help" || a == "-h") {
+                println!("{TCP_HELP}");
+                return Ok(());
+            }
+            return http(&Args::parse(&argv[1..], TCP_FLAGS)?, true);
+        }
         _ => {
             eprintln!("{HELP}");
             return Err("usage: sdm load http ...".into());
@@ -49,7 +66,7 @@ pub fn run(argv: Vec<String>) -> Result<(), String> {
         println!("{HELP}");
         return Ok(());
     }
-    http(&Args::parse(&argv[1..], FLAGS)?)
+    http(&Args::parse(&argv[1..], FLAGS)?, false)
 }
 
 #[derive(Clone, Default)]
@@ -100,12 +117,16 @@ struct Job {
     spec: usize,
 }
 
-fn http(a: &Args) -> Result<(), String> {
-    let url = a.get("url").ok_or("usage: --url is required")?;
-    let rest = url.strip_prefix("http://").ok_or("usage: only http:// URLs are supported")?;
-    let (hp, base_path) = match rest.find('/') {
-        Some(i) => (&rest[..i], rest[i..].to_string()),
-        None => (rest, "/".to_string()),
+fn http(a: &Args, tcp: bool) -> Result<(), String> {
+    let (hp, base_path) = if tcp {
+        (a.get("addr").ok_or("usage: --addr is required")?, "/".to_string())
+    } else {
+        let url = a.get("url").ok_or("usage: --url is required")?;
+        let rest = url.strip_prefix("http://").ok_or("usage: only http:// URLs are supported")?;
+        match rest.find('/') {
+            Some(i) => (&rest[..i], rest[i..].to_string()),
+            None => (rest, "/".to_string()),
+        }
     };
     let hostport = if hp.contains(':') { hp.to_string() } else { format!("{hp}:80") };
     let addr = hostport.to_socket_addrs().map_err(|e| format!("cannot resolve {hostport}: {e}"))?.next().ok_or("no address")?;
@@ -125,7 +146,7 @@ fn http(a: &Args) -> Result<(), String> {
         "text" => false,
         o => return Err(format!("usage: --report json|text, got '{o}'")),
     };
-    let body = match a.get("body-file") {
+    let body = match a.get(if tcp { "payload-file" } else { "body-file" }) {
         Some(f) => Some(std::fs::read(f).map_err(|e| format!("{f}: {e}"))?),
         None => None,
     };
@@ -176,19 +197,25 @@ fn http(a: &Args) -> Result<(), String> {
                 let Ok(job) = job else { break };
                 let sp = &specs[job.spec];
                 req.clear();
+                if tcp {
+                    req.extend_from_slice(body.as_deref().unwrap_or(b"ping\n"));
+                }
                 let blen = sp.body_len.or(body.as_ref().map(|b| b.len()));
-                let _ = write!(req_w(&mut req), "{} {} HTTP/1.1\r\nHost: {}\r\n", sp.method, sp.path, host_hdr);
-                for h in &headers {
+                if !tcp {
+                    let _ = write!(req_w(&mut req), "{} {} HTTP/1.1\r\nHost: {}\r\n", sp.method, sp.path, host_hdr);
+                }
+                for h in headers.iter().filter(|_| !tcp) {
                     req.extend_from_slice(h.as_bytes());
                     req.extend_from_slice(b"\r\n");
                 }
-                if let Some(u) = &sp.user {
+                if let Some(u) = sp.user.as_ref().filter(|_| !tcp) {
                     let _ = write!(req_w(&mut req), "X-User-Id: {u}\r\n");
                 }
-                if !keepalive {
+                if !keepalive && !tcp {
                     req.extend_from_slice(b"Connection: close\r\n");
                 }
-                if let Some(n) = blen {
+                if tcp {
+                } else if let Some(n) = blen {
                     let _ = write!(req_w(&mut req), "Content-Length: {n}\r\n\r\n");
                     match (&body, sp.body_len) {
                         (Some(b), None) => req.extend_from_slice(b),
@@ -197,7 +224,7 @@ fn http(a: &Args) -> Result<(), String> {
                 } else {
                     req.extend_from_slice(b"\r\n");
                 }
-                let r = conn.http(&req, sp.method == "HEAD", keepalive);
+                let r = if tcp { conn.echo(&req, keepalive).map(|_| 200) } else { conn.http(&req, sp.method == "HEAD", keepalive) };
                 inflight.fetch_sub(1, SeqCst);
                 let lat = t0.elapsed().saturating_sub(job.at);
                 let measured = job.at >= warmup;
@@ -360,4 +387,35 @@ fn report(s: &Stats, secs: f64, ivl: f64, json: bool, show_iv: bool, desc: &str)
         }
     }
     o
+}
+
+#[cfg(test)]
+mod tcp_tests {
+    use std::io::{Read, Write};
+
+    #[test]
+    fn tcp_echo_load_runs() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for s in l.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut s = s;
+                    let mut b = [0u8; 256];
+                    while let Ok(n) = s.read(&mut b) {
+                        if n == 0 || s.write_all(&b[..n]).is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+        let f = std::env::temp_dir().join("sdm_tcp_payload.txt");
+        std::fs::write(&f, b"hello\n").unwrap();
+        let argv: Vec<String> = ["tcp", "--addr", &addr.to_string(), "--payload-file", f.to_str().unwrap(), "--rps", "200", "--duration", "300ms", "--concurrency", "4", "--report", "json", "--out", "/dev/null"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        super::run(argv).unwrap();
+    }
 }

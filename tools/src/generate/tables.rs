@@ -193,6 +193,45 @@ pub fn order_items(a: &Args, w: W) -> Result<(), String> {
     s.finish().map(|_| ())
 }
 
+/// `gen tree`: complete F-ary tree. Node 1 is the root (parent NULL); node i's parent is (i-2)/F + 1.
+pub fn tree(a: &Args, w: W) -> Result<(), String> {
+    let fanout = a.count("fanout", 3)?.max(1);
+    let nodes = a.count("nodes", 0)?;
+    let mut s_args_count = None;
+    if nodes > 0 {
+        s_args_count = Some(nodes);
+    }
+    let (mut s, c) = open(a, &["id", "parent_id", "name", "depth"], "tree", 1000, w)?;
+    let count = s_args_count.unwrap_or(c.count);
+    let mut t = String::new();
+    let mut depth_start = 1u64; // first id at current depth
+    let mut depth = 0u64;
+    let mut width = 1u64;
+    for id in c.start_id..c.start_id.saturating_add(count) {
+        while id >= depth_start.saturating_add(width) {
+            depth_start += width;
+            width = width.saturating_mul(fanout);
+            depth += 1;
+        }
+        s.row_start();
+        s.uint(id);
+        if id == 1 {
+            s.null();
+        } else {
+            s.uint((id - 2) / fanout + 1);
+        }
+        t.clear();
+        let _ = write!(t, "node_{id}");
+        s.str(&t);
+        s.uint(depth);
+        s.row_end();
+        if s.failed() {
+            break;
+        }
+    }
+    s.finish().map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use crate::generate::testutil::run_gen;
@@ -262,5 +301,16 @@ mod tests {
         assert_eq!(out.matches("INSERT INTO items (id, sku,").count(), 3);
         assert!(out.ends_with(");\n"));
         assert!(run_gen("orders --count 2 --format ndjson").starts_with("{\"id\":1,\"user_id\":"));
+    }
+
+    #[test]
+    fn tree_shape() {
+        let out = run_gen("tree --nodes 14 --fanout 3 --no-header");
+        let rows: Vec<Vec<&str>> = out.lines().map(|l| l.split(',').collect()).collect();
+        assert_eq!(rows.len(), 14);
+        assert_eq!(rows[0], ["1", "", "node_1", "0"]);
+        assert_eq!(rows[1], ["2", "1", "node_2", "1"]);
+        assert_eq!(rows[4], ["5", "2", "node_5", "2"]);
+        assert_eq!(rows[13][3], "3");
     }
 }

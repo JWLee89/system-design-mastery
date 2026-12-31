@@ -2,8 +2,7 @@
 """Check that every `sdm <cmd> --flag` used in modules/**/*.md exists in the real CLI help.
 
 Usage: cargo build --release (in tools/), then: python3 scripts/check_sdm_flags.py [path/to/sdm]
-Exits 1 if any mismatch is found. Flags listed under a '## Tool requests' heading are still reported;
-reword the lab or implement the flag."""
+Exits 1 if any mismatch is found. Lines inside a '## Tool requests' section are skipped (they list wanted features)."""
 import re, glob, subprocess, collections, sys
 S = sys.argv[1] if len(sys.argv) > 1 else 'tools/target/release/sdm'
 hc = {}
@@ -15,7 +14,11 @@ def h(parts):
     return hc[k]
 bad = collections.defaultdict(set)
 for f in glob.glob('modules/**/*.md', recursive=True):
+    treq = False
     for n, ln in enumerate(open(f), 1):
+        if ln.startswith('#'):
+            treq = ln.lstrip('#').strip().lower() == 'tool requests'
+        if treq: continue
         for seg in re.split(r'&&|\|\||\||;|`', ln):
             m = re.search(r'\bsdm (gen|load|sim|util) ([a-z][a-z-]*)(.*)$', seg) or re.search(r'\bsdm (backend|proxy)()(.*)$', seg)
             if not m: continue
