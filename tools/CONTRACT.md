@@ -76,7 +76,7 @@ Response header `X-Backend: NAME`. Stats: served, in_flight, queue_depth, reject
 * `sdm sim shard --nodes N --scheme mod|range|consistent|rendezvous|jump [--vnodes V] --keys K [--dist zipf:S]
   [--add-node | --remove-node I]` : load imbalance (max/mean, stddev) and fraction of keys that move on a
   topology change.
-* `sdm sim replication --replicas N --w W --r R --failure-rate F --duration D` : quorum availability and
+* `sdm sim replication --replicas N --w W --r R --failure-rate F [--mttr D] --duration D` : quorum availability and
   stale-read probability under random node failures.
 * `sdm sim raft --nodes N --duration D [--partition "at=5s,len=3s,groups=1|2,3"] [--seed S]` : prints
   elections, terms, leader changes, committed entries, and any safety violation (should be none).
@@ -92,3 +92,8 @@ Response header `X-Backend: NAME`. Stats: served, in_flight, queue_depth, reject
 ## Compatibility rules
 * Output formats are stable; columns never reorder. New flags may be added, existing flags never change meaning.
 * Labs must pass explicit `--seed` values so results are reproducible; document the seed in the lab.
+
+## Implementation notes
+* `sdm proxy` latency is applied per chunk in each direction, so one request plus its response costs at least 2x `latency_ms`.
+* `sdm sim replication`: `--failure-rate` is per node per second; `--mttr` is mean time to repair.
+* Not implemented yet: `sdm load tcp`. Check `scripts/check_sdm_flags.py` for flags used in module docs that the CLI lacks.

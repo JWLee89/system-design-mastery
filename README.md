@@ -1,11 +1,5 @@
 # system-design-mastery
 
-> **Status: work in progress.** All 18 module lessons (`README.md`) and the top-level docs are written.
-> Labs, projects, drills and reviews exist for modules 00-02 and 04-11 (partially for 03, 04, 10, 11); the rest are
-> being added. The `sdm` tools are partly implemented: `sdm gen` (all 11 generators), `sdm util` (histogram, checksum, wait-http, tail-lat),
-> `sdm backend`, `sdm load http` and `sdm sim queue` work; `sdm load tcp`, `sdm proxy`, and `sdm sim cache|shard|replication|raft`
-> are still stubs, as are the Docker Compose stacks. Check `git log` for the latest state.
-
 
 A rigorous, hands-on, self-study curriculum for system design and architecture. You will not just read
 about load balancers, replication lag, cache stampedes and split brain. You will generate millions of
