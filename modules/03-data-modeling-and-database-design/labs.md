@@ -1472,4 +1472,4 @@ Switch the dimension to Type 1 (overwrite): `UPDATE dim_customer SET country = .
 
 ## Tool requests
 
-None. All labs use only flags listed in `tools/CONTRACT.md` (`sdm gen users|products|orders|order-items` with `--count`, `--seed`, `--no-header`, `--users`, `--user-skew`, `--orders`, `--products`, `--items-per-order`, `--product-skew`, `--categories`, and `sdm util histogram`). A candidate addition for later: `sdm gen tree --nodes N --fanout F` to remove the SQL construction in Lab 4.
+None. All labs use only flags listed in `tools/CONTRACT.md` (`sdm gen users|products|orders|order-items` with `--count`, `--seed`, `--no-header`, `--users`, `--user-skew`, `--orders`, `--products`, `--items-per-order`, `--product-skew`, `--categories`, and `sdm util histogram`). `sdm gen tree --nodes N --fanout F` (columns `id,parent_id,name,depth`; csv/sql) now exists and can replace the SQL construction in Lab 4.
