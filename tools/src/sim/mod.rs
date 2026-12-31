@@ -6,7 +6,7 @@ mod raft;
 mod replication;
 mod shard;
 
-const USAGE: &str = "usage: sdm sim <queue|cache|shard|replication|raft> [options]  (sdm sim <cmd> --help)";
+const USAGE: &str = "usage: sdm sim <queue|cache|shard|replication|raft> [options]  (sdm sim <cmd> --help; implemented: all five)";
 
 pub fn run(args: Vec<String>) -> Result<(), String> {
     let Some((cmd, rest)) = args.split_first() else {
