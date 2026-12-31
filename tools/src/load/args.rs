@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+#[derive(Debug)]
 pub struct Args {
     m: HashMap<String, Vec<String>>,
 }
