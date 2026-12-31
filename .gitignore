@@ -1,0 +1,7 @@
+target/
+build/
+.DS_Store
+datasets/*.csv
+datasets/*.ndjson
+datasets/*.sql
+*.log
