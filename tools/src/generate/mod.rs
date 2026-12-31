@@ -3,6 +3,7 @@ mod args;
 mod data;
 mod rng;
 mod sink;
+mod stream;
 mod tables;
 
 use args::Args;
@@ -12,13 +13,20 @@ use std::io::Write;
 #[allow(unused_imports)]
 pub(crate) use args::{parse_count, parse_duration_ms};
 
-const HELP: &str = "usage: sdm gen <users|products|orders|order-items> [flags]
+const HELP: &str = "usage: sdm gen <users|products|orders|order-items|events|keys|urls|metrics|messages|graph|trace> [flags]
 common: --count N (5m, 10k) --seed S (42) --format csv|ndjson|sql|tsv (csv) --out PATH (- = stdout)
         --header/--no-header --table NAME (sql) --start-id N (1)
 users:       --country-skew zipf:S|uniform (zipf:1.1) --since 2020-01-01 --until 2026-01-01
 products:    --categories 50
 orders:      --users N --user-skew zipf:S|uniform (zipf:1.1) --since --until
 order-items: --orders N --products M --items-per-order mean:3 --product-skew zipf:S|uniform (zipf:1.1)
+events:      --rate-per-sec R --burst at=10m,len=30s,x=20 --users N --start TS
+keys:        --keyspace K --dist zipf:S|uniform|latest|hotset:F:P --read-ratio 0.95 --rate-per-sec
+urls:        --dup-rate 0.1 --users N   (code = unique base62, length 7)
+metrics:     --hosts H --metrics M --interval 10s --anomaly host=h3,at=2h,len=10m,kind=spike|drop|stuck
+messages:    --rooms R --users U --room-skew zipf:S --rate-per-sec
+graph:       --users N --avg-follows F --followee-skew zipf:S (rows = edges; --count ignored)
+trace:       --kind shortener|feed|catalog|chat|payments --rate-per-sec R --duration D --keyspace K
 Output is byte-identical for the same flags and --seed. Zipf uses rejection-inversion (O(1) memory).";
 
 pub fn run(argv: Vec<String>) -> Result<(), String> {
@@ -45,6 +53,13 @@ pub fn gen_to(argv: &[String], w: Option<Box<dyn Write>>) -> Result<(), String> 
         "products" => tables::products(&a, w),
         "orders" => tables::orders(&a, w),
         "order-items" => tables::order_items(&a, w),
+        "events" => stream::events(&a, w),
+        "keys" => stream::keys(&a, w),
+        "urls" => stream::urls(&a, w),
+        "metrics" => stream::metrics(&a, w),
+        "messages" => stream::messages(&a, w),
+        "graph" => stream::graph(&a, w),
+        "trace" => stream::trace(&a, w),
         o => Err(format!("usage: unknown gen subcommand '{o}'")),
     }
 }
