@@ -1,0 +1,23 @@
+# Lab-scale Prometheus config for module 12. Scrape every 5 s so the compressed-window alerts in lab 5 react in minutes.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+rule_files:
+  - /etc/prometheus/rules/*.rules.yml
+alerting:
+  alertmanagers:
+    - static_configs: [{targets: ["alertmanager:9093"]}]
+scrape_configs:
+  - job_name: prometheus
+    static_configs: [{targets: ["localhost:9090"]}]
+  - job_name: shop
+    sample_limit: 5000            # a misbehaving target fails its scrape (up == 0) instead of poisoning the server
+    static_configs:
+      - targets: ["host.docker.internal:8001"]
+        labels: {track: stable}
+      - targets: ["host.docker.internal:8002"]
+        labels: {track: canary}
+  - job_name: card               # lab 7 only: the cardinality experiment exporter on :8099
+    scrape_interval: 15s
+    # sample_limit: 20000        # lab 7, task 5: uncomment, then reload
+    static_configs: [{targets: ["host.docker.internal:8099"]}]

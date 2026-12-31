@@ -1,0 +1,17 @@
+# Override for infra/compose/observability.yml: lab prometheus.yml and rules, Alertmanager, lab Grafana provisioning.
+# Usage: export W=$HOME/sdm-m12 (a working copy of the configs in this directory; see labs.md, "Common setup")
+#   docker compose -f infra/compose/observability.yml -f modules/12-observability-and-operations/support/m12.yml up -d
+services:
+  prometheus:
+    volumes:
+      - ${W}/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ${W}/rules:/etc/prometheus/rules:ro
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: sdm-alertmanager
+    volumes: ["${W}/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"]
+    ports: ["9093:9093"]
+  grafana:
+    volumes:
+      - ${W}/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ${W}/dashboards:/var/lib/grafana/dashboards:ro
