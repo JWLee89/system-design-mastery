@@ -1220,7 +1220,7 @@ old rows. Real tooling (gh-ost, pg-osc, pgroll) automates parts of this; the pri
 unchanged. Rollback is possible until the contract step; after dropping the old column the only rollback is a restore, so delay contraction
 until the new path has run through a full business cycle.
 
-Lab 7 runs this on a live table under write traffic and measures p99 write latency and lock waits per phase.
+Lab 9 runs this on a live table under write traffic and measures p99 write latency and lock waits per phase.
 
 ## 13. OLTP versus OLAP modeling
 
@@ -1341,9 +1341,9 @@ interview prompts (design a ledger; design a booking system; justify a denormali
 | 1 | Modeling process, ERDs, normalization | sections 2-4 | `drills.md` set A (FD closure, decomposition by hand, lossless and preservation checks); redraw the 3.2 ERD from memory; Lab 1 (schema and data load) |
 | 2 | Denormalization, keys, constraints | sections 5-7 | Lab 2 and Lab 3; record numbers in a table against section 6.2 estimates |
 | 3 | Money, time, history, state, hierarchies, M:N, polymorphism, JSONB | sections 8-9 | Lab 4 and Lab 5; `drills.md` set B (row size estimation, tree sizing) |
-| 4 | Multi-tenancy, ledger, inventory, idempotency | sections 9.5, 10 | Lab 8 and Lab 6; sketch the ledger posting path |
+| 4 | Multi-tenancy, ledger, inventory, idempotency | sections 9.5, 10 | Lab 6, Lab 7 and Lab 8; sketch the ledger posting path |
 | 5 | The seven reference ERDs | section 11 | Redraw three from memory, then critique them: what was missed? `drills.md` set C |
-| 6 | Evolution, OLAP, access-pattern modeling | sections 12-14 | Lab 7; write the star schema for the marketplace |
+| 6 | Evolution, OLAP, access-pattern modeling | sections 12-14 | Lab 9 and Lab 10; write the star schema for the marketplace |
 | 7 | Project start, review | `project.md`, section 15 | Project milestones 1-3 (requirements to physical DDL); `review.md` questions |
 
 The project needs about 2-3 further sessions: load and benchmark, trade-off review, migration plan.
