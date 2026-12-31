@@ -276,7 +276,7 @@ pub struct Scramble {
 
 impl Scramble {
     pub fn new(n: u64, seed: u64) -> Scramble {
-        let mut bits = 2;
+        let mut bits: u32 = 2;
         while bits < 64 && (1u128 << bits) < n as u128 {
             bits += 1;
         }
