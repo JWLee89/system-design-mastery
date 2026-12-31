@@ -1,6 +1,6 @@
 //! sdm: system-design-mastery toolbox. See CONTRACT.md. Dispatcher only; each subsystem owns its module.
 mod backend;
-mod gen;
+mod generate;
 mod load;
 mod proxy;
 mod sim;
@@ -16,7 +16,7 @@ fn main() {
         }
     };
     let result = match cmd {
-        "gen" => gen::run(rest),
+        "gen" => generate::run(rest),
         "load" => load::run(rest),
         "backend" => backend::run(rest),
         "proxy" => proxy::run(rest),
