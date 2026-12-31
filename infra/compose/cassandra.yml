@@ -1,0 +1,12 @@
+# Single-node Cassandra 4.1, CQL on :9042. First start takes 60-90 s. Heap limited for laptops.
+name: sdm-cassandra
+services:
+  cassandra:
+    image: cassandra:4.1
+    container_name: sdm-cassandra
+    environment: {MAX_HEAP_SIZE: 1G, HEAP_NEWSIZE: 256M, CASSANDRA_CLUSTER_NAME: sdm}
+    ports: ["9042:9042"]
+    volumes: ["cassdata:/var/lib/cassandra"]
+    healthcheck: {test: ["CMD-SHELL", "cqlsh -e 'describe keyspaces' >/dev/null 2>&1"], interval: 10s, timeout: 10s, retries: 30, start_period: 40s}
+volumes:
+  cassdata:

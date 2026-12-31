@@ -1,0 +1,16 @@
+# Single-node Elasticsearch 8 (security disabled for labs) on :9200. Needs ~2 GB RAM.
+name: sdm-elasticsearch
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
+    container_name: sdm-elasticsearch
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+    ports: ["9200:9200"]
+    ulimits: {memlock: {soft: -1, hard: -1}}
+    volumes: ["esdata:/usr/share/elasticsearch/data"]
+    healthcheck: {test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health >/dev/null"], interval: 5s, timeout: 5s, retries: 30, start_period: 20s}
+volumes:
+  esdata:

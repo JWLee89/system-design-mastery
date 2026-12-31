@@ -1,0 +1,46 @@
+# HAProxy fronting 4 `sdm backend` containers. LB on :8080, stats UI + Prometheus metrics on :8404.
+# Algorithm: HAPROXY_BALANCE=roundrobin|leastconn|source|random  (default roundrobin), e.g.
+#   HAPROXY_BALANCE=leastconn docker compose -f infra/compose/haproxy.yml up -d --force-recreate haproxy
+# Backends: backend1..backend4; admin API on host ports 9101..9104 (POST /__admin/config for fault injection).
+name: sdm-haproxy
+x-backend: &backend
+  build: {context: ../.., dockerfile: infra/Dockerfile.sdm}
+  image: sdm:local
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://localhost:9000/health"]
+    interval: 2s
+    timeout: 2s
+    retries: 15
+services:
+  backend1:
+    <<: *backend
+    container_name: sdm-backend1
+    command: ["backend", "--port", "9000", "--name", "backend1"]
+    ports: ["9101:9000"]
+  backend2:
+    <<: *backend
+    container_name: sdm-backend2
+    command: ["backend", "--port", "9000", "--name", "backend2"]
+    ports: ["9102:9000"]
+  backend3:
+    <<: *backend
+    container_name: sdm-backend3
+    command: ["backend", "--port", "9000", "--name", "backend3"]
+    ports: ["9103:9000"]
+  backend4:
+    <<: *backend
+    container_name: sdm-backend4
+    command: ["backend", "--port", "9000", "--name", "backend4"]
+    ports: ["9104:9000"]
+  haproxy:
+    image: haproxy:2.9
+    container_name: sdm-haproxy
+    environment:
+      HAPROXY_BALANCE: ${HAPROXY_BALANCE:-roundrobin}
+    volumes: ["../haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"]
+    ports: ["8080:8080", "8404:8404"]
+    depends_on:
+      backend1: {condition: service_healthy}
+      backend2: {condition: service_healthy}
+      backend3: {condition: service_healthy}
+      backend4: {condition: service_healthy}

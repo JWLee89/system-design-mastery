@@ -1,0 +1,13 @@
+# ClickHouse: HTTP :8123 (try: curl 'localhost:8123/?query=SELECT+version()'), native protocol :9100 (host side).
+name: sdm-clickhouse
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.3
+    container_name: sdm-clickhouse
+    environment: {CLICKHOUSE_USER: app, CLICKHOUSE_PASSWORD: app, CLICKHOUSE_DB: app, CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"}
+    ports: ["8123:8123", "9100:9000"]
+    ulimits: {nofile: {soft: 262144, hard: 262144}}
+    volumes: ["chdata:/var/lib/clickhouse"]
+    healthcheck: {test: ["CMD-SHELL", "wget -qO- http://localhost:8123/ping | grep -q Ok"], interval: 5s, timeout: 5s, retries: 20}
+volumes:
+  chdata:

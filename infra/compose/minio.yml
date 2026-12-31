@@ -1,0 +1,13 @@
+# MinIO S3-compatible object store: API :9000, console :9001. Credentials minioadmin/minioadmin.
+name: sdm-minio
+services:
+  minio:
+    image: minio/minio:RELEASE.2024-05-10T01-41-38Z
+    container_name: sdm-minio
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment: {MINIO_ROOT_USER: minioadmin, MINIO_ROOT_PASSWORD: minioadmin}
+    ports: ["9000:9000", "9001:9001"]
+    volumes: ["miniodata:/data"]
+    healthcheck: {test: ["CMD", "mc", "ready", "local"], interval: 5s, timeout: 5s, retries: 20}
+volumes:
+  miniodata:

@@ -1,0 +1,61 @@
+# Prometheus :9090, Grafana :3000 (admin/admin, dashboards provisioned), Jaeger :16686 (OTLP :4317/:4318),
+# exporters for the other stacks (they scrape host.docker.internal, so start those stacks first or targets show DOWN).
+# Optional Loki: docker compose -f infra/compose/observability.yml --profile loki up -d
+name: sdm-observability
+x-host: &host
+  extra_hosts: ["host.docker.internal:host-gateway"]
+services:
+  prometheus:
+    <<: *host
+    image: prom/prometheus:v2.53.0
+    container_name: sdm-prometheus
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d", "--web.enable-lifecycle"]
+    volumes: ["../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro", "promdata:/prometheus"]
+    ports: ["9090:9090"]
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: sdm-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ../grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafdata:/var/lib/grafana
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+  jaeger:
+    image: jaegertracing/all-in-one:1.58
+    container_name: sdm-jaeger
+    environment: {COLLECTOR_OTLP_ENABLED: "true"}
+    ports: ["16686:16686", "4317:4317", "4318:4318"]
+  postgres-exporter:
+    <<: *host
+    image: prometheuscommunity/postgres-exporter:v0.15.0
+    container_name: sdm-postgres-exporter
+    environment:
+      DATA_SOURCE_NAME: postgresql://app:app@host.docker.internal:5432/app?sslmode=disable
+    ports: ["9187:9187"]
+  redis-exporter:
+    <<: *host
+    image: oliver006/redis_exporter:v1.58.0
+    container_name: sdm-redis-exporter
+    command: ["--redis.addr=redis://host.docker.internal:6379"]
+    ports: ["9121:9121"]
+  nginx-exporter:
+    <<: *host
+    image: nginx/nginx-prometheus-exporter:1.1
+    container_name: sdm-nginx-exporter
+    command: ["--nginx.scrape-uri=http://host.docker.internal:8083/stub_status"]
+    ports: ["9113:9113"]
+  loki:
+    profiles: ["loki"]
+    image: grafana/loki:3.0.0
+    container_name: sdm-loki
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    ports: ["3100:3100"]
+volumes:
+  promdata:
+  grafdata:

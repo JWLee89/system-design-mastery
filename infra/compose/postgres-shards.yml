@@ -1,0 +1,38 @@
+# Four independent PostgreSQL 16 instances for manual sharding labs. shardN on 550N. User/password/db: app/app/app.
+name: sdm-pgshards
+x-shard: &shard
+  image: postgres:16
+  environment: {POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: app}
+  command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=100"]
+  shm_size: 128mb
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U app -d app"]
+    interval: 3s
+    timeout: 3s
+    retries: 20
+services:
+  shard1:
+    <<: *shard
+    container_name: sdm-shard1
+    ports: ["5501:5432"]
+    volumes: ["shard1:/var/lib/postgresql/data"]
+  shard2:
+    <<: *shard
+    container_name: sdm-shard2
+    ports: ["5502:5432"]
+    volumes: ["shard2:/var/lib/postgresql/data"]
+  shard3:
+    <<: *shard
+    container_name: sdm-shard3
+    ports: ["5503:5432"]
+    volumes: ["shard3:/var/lib/postgresql/data"]
+  shard4:
+    <<: *shard
+    container_name: sdm-shard4
+    ports: ["5504:5432"]
+    volumes: ["shard4:/var/lib/postgresql/data"]
+volumes:
+  shard1:
+  shard2:
+  shard3:
+  shard4:

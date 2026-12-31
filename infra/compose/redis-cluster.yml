@@ -1,0 +1,103 @@
+# 6-node Redis Cluster (3 primaries + 3 replicas). Host ports 7001-7006 (cluster bus 17001-17006).
+# Nodes have static IPs on 172.30.0.0/24 and announce them. From the HOST, redirections (MOVED) point at
+# those internal IPs and will not work on Docker Desktop; run clients inside the network:
+#   docker compose -f infra/compose/redis-cluster.yml exec rc1 redis-cli -c -p 7001
+name: sdm-rediscluster
+networks:
+  rc:
+    ipam:
+      config: [{subnet: 172.30.0.0/24}]
+x-node: &node
+  image: redis:7
+  healthcheck: {test: ["CMD-SHELL", "redis-cli -p $${PORT} ping | grep PONG"], interval: 3s, timeout: 3s, retries: 20}
+services:
+  rc1:
+    <<: *node
+    container_name: sdm-rc1
+    environment: {PORT: "7001"}
+    command: ["redis-server", "--port", "7001", "--cluster-enabled", "yes", "--cluster-config-file", "/data/nodes.conf",
+              "--cluster-node-timeout", "5000", "--appendonly", "yes", "--cluster-announce-ip", "172.30.0.11",
+              "--cluster-announce-port", "7001", "--cluster-announce-bus-port", "17001"]
+    networks:
+      rc: {ipv4_address: 172.30.0.11}
+    ports: ["7001:7001", "17001:17001"]
+    volumes: ["rc1:/data"]
+  rc2:
+    <<: *node
+    container_name: sdm-rc2
+    environment: {PORT: "7002"}
+    command: ["redis-server", "--port", "7002", "--cluster-enabled", "yes", "--cluster-config-file", "/data/nodes.conf",
+              "--cluster-node-timeout", "5000", "--appendonly", "yes", "--cluster-announce-ip", "172.30.0.12",
+              "--cluster-announce-port", "7002", "--cluster-announce-bus-port", "17002"]
+    networks:
+      rc: {ipv4_address: 172.30.0.12}
+    ports: ["7002:7002", "17002:17002"]
+    volumes: ["rc2:/data"]
+  rc3:
+    <<: *node
+    container_name: sdm-rc3
+    environment: {PORT: "7003"}
+    command: ["redis-server", "--port", "7003", "--cluster-enabled", "yes", "--cluster-config-file", "/data/nodes.conf",
+              "--cluster-node-timeout", "5000", "--appendonly", "yes", "--cluster-announce-ip", "172.30.0.13",
+              "--cluster-announce-port", "7003", "--cluster-announce-bus-port", "17003"]
+    networks:
+      rc: {ipv4_address: 172.30.0.13}
+    ports: ["7003:7003", "17003:17003"]
+    volumes: ["rc3:/data"]
+  rc4:
+    <<: *node
+    container_name: sdm-rc4
+    environment: {PORT: "7004"}
+    command: ["redis-server", "--port", "7004", "--cluster-enabled", "yes", "--cluster-config-file", "/data/nodes.conf",
+              "--cluster-node-timeout", "5000", "--appendonly", "yes", "--cluster-announce-ip", "172.30.0.14",
+              "--cluster-announce-port", "7004", "--cluster-announce-bus-port", "17004"]
+    networks:
+      rc: {ipv4_address: 172.30.0.14}
+    ports: ["7004:7004", "17004:17004"]
+    volumes: ["rc4:/data"]
+  rc5:
+    <<: *node
+    container_name: sdm-rc5
+    environment: {PORT: "7005"}
+    command: ["redis-server", "--port", "7005", "--cluster-enabled", "yes", "--cluster-config-file", "/data/nodes.conf",
+              "--cluster-node-timeout", "5000", "--appendonly", "yes", "--cluster-announce-ip", "172.30.0.15",
+              "--cluster-announce-port", "7005", "--cluster-announce-bus-port", "17005"]
+    networks:
+      rc: {ipv4_address: 172.30.0.15}
+    ports: ["7005:7005", "17005:17005"]
+    volumes: ["rc5:/data"]
+  rc6:
+    <<: *node
+    container_name: sdm-rc6
+    environment: {PORT: "7006"}
+    command: ["redis-server", "--port", "7006", "--cluster-enabled", "yes", "--cluster-config-file", "/data/nodes.conf",
+              "--cluster-node-timeout", "5000", "--appendonly", "yes", "--cluster-announce-ip", "172.30.0.16",
+              "--cluster-announce-port", "7006", "--cluster-announce-bus-port", "17006"]
+    networks:
+      rc: {ipv4_address: 172.30.0.16}
+    ports: ["7006:7006", "17006:17006"]
+    volumes: ["rc6:/data"]
+  rc-init:
+    image: redis:7
+    networks: [rc]
+    depends_on:
+      rc1: {condition: service_healthy}
+      rc2: {condition: service_healthy}
+      rc3: {condition: service_healthy}
+      rc4: {condition: service_healthy}
+      rc5: {condition: service_healthy}
+      rc6: {condition: service_healthy}
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        redis-cli -h 172.30.0.11 -p 7001 cluster info | grep -q cluster_state:ok && exit 0
+        redis-cli --cluster create 172.30.0.11:7001 172.30.0.12:7002 172.30.0.13:7003 \
+          172.30.0.14:7004 172.30.0.15:7005 172.30.0.16:7006 --cluster-replicas 1 --cluster-yes
+volumes:
+  rc1:
+  rc2:
+  rc3:
+  rc4:
+  rc5:
+  rc6:

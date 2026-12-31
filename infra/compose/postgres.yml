@@ -1,0 +1,36 @@
+# Single PostgreSQL 16 primary. psql -h localhost -p 5432 -U app app  (password: app)
+name: sdm-postgres
+services:
+  postgres:
+    image: postgres:16
+    container_name: sdm-postgres
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - max_connections=200
+      - -c
+      - track_io_timing=on
+      - -c
+      - log_min_duration_statement=500
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../postgres/00-init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  pgdata:

@@ -1,0 +1,32 @@
+# Redpanda single node (Kafka API) on :9092, Redpanda Console on :8082. In-network address: redpanda:29092.
+#   docker compose -f infra/compose/kafka.yml exec redpanda rpk topic create events -p 6
+name: sdm-kafka
+services:
+  redpanda:
+    image: redpandadata/redpanda:v24.1.7
+    container_name: sdm-redpanda
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=1G
+      - --kafka-addr=internal://0.0.0.0:29092,external://0.0.0.0:9092
+      - --advertise-kafka-addr=internal://redpanda:29092,external://localhost:9092
+    ports: ["9092:9092", "9644:9644"]
+    volumes: ["rpdata:/var/lib/redpanda/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true' || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  console:
+    image: redpandadata/console:v2.5.2
+    container_name: sdm-redpanda-console
+    environment:
+      KAFKA_BROKERS: redpanda:29092
+    ports: ["8082:8080"]
+    depends_on:
+      redpanda: {condition: service_healthy}
+volumes:
+  rpdata:

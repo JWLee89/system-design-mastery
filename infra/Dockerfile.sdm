@@ -1,0 +1,15 @@
+# Multi-stage build of the sdm toolbox. Build context is the REPO ROOT:
+#   docker build -f infra/Dockerfile.sdm -t sdm:local .
+FROM rust:1-slim-bookworm AS build
+WORKDIR /src
+COPY tools/Cargo.toml tools/Cargo.lock ./
+COPY tools/src ./src
+RUN cargo build --release --locked && strip target/release/sdm
+
+FROM debian:bookworm-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=build /src/target/release/sdm /usr/local/bin/sdm
+ENTRYPOINT ["sdm"]
+CMD ["--help"]

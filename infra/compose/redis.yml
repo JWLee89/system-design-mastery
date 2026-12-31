@@ -1,0 +1,48 @@
+# Redis 7: primary :6379, replica :6380, 3 Sentinels :26379-26381 (master name "mymaster", quorum 2).
+# Sentinels announce container hostnames; use `docker compose exec` (or a container on this network) for
+# failover labs. Failover: docker compose -f infra/compose/redis.yml stop redis
+name: sdm-redis
+x-sentinel: &sentinel
+  image: redis:7
+  depends_on: [redis, redis-replica]
+  entrypoint: ["/bin/sh", "-c"]
+  command:
+    - |
+      printf '%s\n' \
+        'port 26379' \
+        'sentinel resolve-hostnames yes' \
+        'sentinel announce-hostnames yes' \
+        'sentinel monitor mymaster redis 6379 2' \
+        'sentinel down-after-milliseconds mymaster 5000' \
+        'sentinel failover-timeout mymaster 15000' \
+        'sentinel parallel-syncs mymaster 1' > /tmp/sentinel.conf
+      exec redis-sentinel /tmp/sentinel.conf
+services:
+  redis:
+    image: redis:7
+    container_name: sdm-redis
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    ports: ["6379:6379"]
+    volumes: ["redisdata:/data"]
+    healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 3s, timeout: 3s, retries: 20}
+  redis-replica:
+    image: redis:7
+    container_name: sdm-redis-replica
+    command: ["redis-server", "--replicaof", "redis", "6379", "--replica-announce-ip", "redis-replica", "--maxmemory", "256mb"]
+    ports: ["6380:6379"]
+    depends_on:
+      redis: {condition: service_healthy}
+  sentinel1:
+    <<: *sentinel
+    container_name: sdm-sentinel1
+    ports: ["26379:26379"]
+  sentinel2:
+    <<: *sentinel
+    container_name: sdm-sentinel2
+    ports: ["26380:26379"]
+  sentinel3:
+    <<: *sentinel
+    container_name: sdm-sentinel3
+    ports: ["26381:26379"]
+volumes:
+  redisdata:

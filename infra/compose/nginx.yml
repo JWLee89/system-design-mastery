@@ -1,0 +1,43 @@
+# nginx reverse proxy/LB fronting 4 `sdm backend` containers on :8081 (own copies; admin API on host 9111..9114).
+# stub_status is published on :8083/stub_status for the nginx exporter in observability.yml.
+# Algorithm: edit infra/nginx/nginx.conf (least_conn / ip_hash / hash) then `docker compose -f ... restart nginx`.
+name: sdm-nginx
+x-backend: &backend
+  build: {context: ../.., dockerfile: infra/Dockerfile.sdm}
+  image: sdm:local
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://localhost:9000/health"]
+    interval: 2s
+    timeout: 2s
+    retries: 15
+services:
+  backend1:
+    <<: *backend
+    container_name: sdm-nginx-backend1
+    command: ["backend", "--port", "9000", "--name", "backend1"]
+    ports: ["9111:9000"]
+  backend2:
+    <<: *backend
+    container_name: sdm-nginx-backend2
+    command: ["backend", "--port", "9000", "--name", "backend2"]
+    ports: ["9112:9000"]
+  backend3:
+    <<: *backend
+    container_name: sdm-nginx-backend3
+    command: ["backend", "--port", "9000", "--name", "backend3"]
+    ports: ["9113:9000"]
+  backend4:
+    <<: *backend
+    container_name: sdm-nginx-backend4
+    command: ["backend", "--port", "9000", "--name", "backend4"]
+    ports: ["9114:9000"]
+  nginx:
+    image: nginx:1.27
+    container_name: sdm-nginx
+    volumes: ["../nginx/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    ports: ["8081:8081", "8083:8083"]
+    depends_on:
+      backend1: {condition: service_healthy}
+      backend2: {condition: service_healthy}
+      backend3: {condition: service_healthy}
+      backend4: {condition: service_healthy}
