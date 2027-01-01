@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 const HELP: &str = "usage: sdm backend --port P [--name NAME] [--latency-ms 0] [--latency-dist const|exp|lognormal|bimodal]
   [--p99-factor 5] [--error-rate 0] [--max-concurrent 0 (=unlimited)] [--queue-len 128] [--cpu-ms 0] [--fail-mode none]
+  [--fault-schedule \"0s:healthy,30s:error_rate=0.5;latency_ms=200,60s:healthy\"|FILE]  timed config changes (same as POST /__admin/config);
+    `healthy` = back to startup config; else key=value pairs joined by ';' applied on top of the startup config
 Endpoints: GET / | GET /work?ms=N | GET /health | POST /__admin/config (JSON) | GET /__admin/stats
 Runtime config keys: latency_ms{dist,mean,p99_factor} error_rate max_concurrent queue_len cpu_ms fail_mode healthy";
 
@@ -167,7 +169,7 @@ pub fn run(argv: Vec<String>) -> Result<(), String> {
     }
     let a = Args::parse(
         &argv,
-        &["port", "name", "latency-ms", "latency-dist", "p99-factor", "error-rate", "max-concurrent", "queue-len", "cpu-ms", "fail-mode", "config"],
+        &["port", "name", "latency-ms", "latency-dist", "p99-factor", "error-rate", "max-concurrent", "queue-len", "cpu-ms", "fail-mode", "config", "fault-schedule"],
     )?;
     let port: u16 = a.num("port")?.ok_or("usage: --port is required")?;
     let name = a.get("name").map(String::from).unwrap_or_else(|| format!("backend-{port}"));
@@ -190,6 +192,11 @@ pub fn run(argv: Vec<String>) -> Result<(), String> {
         let j = P { s: c.as_bytes(), i: 0 }.val().map_err(|e| format!("usage: --config: {e}"))?;
         cfg.apply(&j).map_err(|e| format!("usage: {e}"))?;
     }
+    let sched = match a.get("fault-schedule") {
+        Some(x) => Some(parse_schedule(x)?),
+        None => None,
+    };
+    let base = cfg.clone();
     let l = TcpListener::bind(("0.0.0.0", port)).map_err(|e| format!("bind :{port}: {e}"))?;
     eprintln!("backend {name} listening on :{port}");
     let st = Arc::new(State {
@@ -203,12 +210,59 @@ pub fn run(argv: Vec<String>) -> Result<(), String> {
         samples: Mutex::new(Vec::new()),
         seed: 1.into(),
     });
+    if let Some(sc) = sched {
+        let st = st.clone();
+        let t0 = Instant::now();
+        std::thread::spawn(move || {
+            for (at, kv) in sc {
+                if let Some(w) = Duration::from_millis(at).checked_sub(t0.elapsed()) {
+                    std::thread::sleep(w);
+                }
+                let mut next = base.clone();
+                next.since = Instant::now();
+                let j = J::Obj(kv.iter().map(|(k, v)| (k.clone(), match v.as_str() {
+                    "true" => J::Bool(true),
+                    "false" => J::Bool(false),
+                    x => x.parse().map(J::Num).unwrap_or_else(|_| J::Str(x.into())),
+                })).collect());
+                match next.apply(&j) {
+                    Ok(()) => {
+                        *st.cfg.lock().unwrap() = next;
+                        st.cv.notify_all();
+                        eprintln!("fault-schedule: t={at}ms {kv:?}");
+                    }
+                    Err(e) => eprintln!("fault-schedule: t={at}ms: {e}"),
+                }
+            }
+        });
+    }
     for c in l.incoming() {
         let Ok(c) = c else { continue };
         let st = st.clone();
         std::thread::spawn(move || conn(c, st));
     }
     Ok(())
+}
+
+/// `"0s:healthy,30s:error_rate=0.5;latency_ms=200"` (or a file of such entries, one per line or comma separated)
+/// -> [(at_ms, key/value overrides; empty = back to baseline)], sorted by time. Shared with `sdm proxy`.
+pub(crate) fn parse_schedule(s: &str) -> Result<Vec<(u64, Vec<(String, String)>)>, String> {
+    let txt = std::fs::read_to_string(s).unwrap_or_else(|_| s.to_string());
+    let mut v = Vec::new();
+    for e in txt.split(|c| c == ',' || c == '\n').map(str::trim).filter(|e| !e.is_empty() && !e.starts_with('#')) {
+        let (t, spec) = e.split_once(':').ok_or_else(|| format!("usage: --fault-schedule entry '{e}' needs TIME:SPEC"))?;
+        let at = crate::generate::parse_duration_ms(t.trim()).map_err(|m| format!("usage: --fault-schedule: {m}"))?;
+        let mut kv = Vec::new();
+        if spec.trim() != "healthy" {
+            for p in spec.split(';').map(str::trim).filter(|p| !p.is_empty()) {
+                let (k, val) = p.split_once('=').ok_or_else(|| format!("usage: --fault-schedule: '{p}' needs key=value"))?;
+                kv.push((k.trim().to_string(), val.trim().to_string()));
+            }
+        }
+        v.push((at, kv));
+    }
+    v.sort_by_key(|x| x.0);
+    Ok(v)
 }
 
 fn respond(w: &mut TcpStream, st: &State, code: u16, body: &str, close: bool) -> std::io::Result<()> {
@@ -411,6 +465,12 @@ fn conn(s: TcpStream, st: Arc<State>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn schedule_parse() {
+        let v = parse_schedule("0s:healthy,30s:error_rate=0.5;cpu_ms=2,1m:healthy").unwrap();
+        assert_eq!((v[1].0, v[1].1.len(), v[2].0), (30_000, 2, 60_000));
+        assert!(v[0].1.is_empty() && parse_schedule("bad").is_err());
+    }
     #[test]
     fn config_json() {
         let j = P { s: br#"{"latency_ms":{"dist":"exp","mean":20},"error_rate":0.5,"healthy":false}"#, i: 0 }.val().unwrap();

@@ -57,6 +57,7 @@ plus per-interval series. `sdm load tcp --addr HOST:PORT --payload-file F` provi
 Config keys: `latency_ms {dist: const|exp|lognormal|bimodal, mean, p99_factor}`, `error_rate` (0-1, returns 500),
 `max_concurrent` (extra requests wait in a bounded queue of `queue_len`, overflow returns 503),
 `cpu_ms` (busy-spin per request), `fail_mode` (`none|hang|reset|slow_start|crash_after:N`), `healthy` (controls `GET /health`).
+`--fault-schedule "0s:healthy,30s:error_rate=0.5,60s:healthy"` (or a FILE of such entries) applies timed config changes through the same path as `POST /__admin/config`: `healthy` restores the startup config, otherwise `key=value` pairs (joined by `;`, e.g. `30s:error_rate=0.5;latency_ms=200`) are applied on top of the startup config.
 Endpoints: `GET /` echoes `{name, pid, in_flight, served}`; `GET /work?ms=N` sleeps N ms; `GET /health`; `/__admin/*`.
 Response header `X-Backend: NAME`. Stats: served, in_flight, queue_depth, rejected, p50/p99 service time.
 
@@ -65,7 +66,7 @@ Response header `X-Backend: NAME`. Stats: served, in_flight, queue_depth, reject
 `sdm proxy --listen :P --upstream HOST:PORT [--admin :AP]` forwards TCP bytes. Faults set at start or at runtime with
 `POST /faults` on the admin port: `latency_ms`, `jitter_ms`, `drop_rate` (close connection mid-stream),
 `blackhole` (accept and never forward), `refuse` (close immediately), `bandwidth_kbps`, `corrupt_rate` (flip a byte),
-`after_bytes_close` (cut after N bytes), `partition: true` (blackhole new and existing). `GET /faults` shows state,
+`after_bytes_close` (cut after N bytes), `partition: true` (blackhole new and existing). `--fault-schedule` works as for `sdm backend` using the fault keys (`10s:latency_ms=200;drop_rate=0.1`, `healthy` restores startup faults). `GET /faults` shows state,
 `DELETE /faults` clears. Used for latency, partition, timeout and retry labs for HTTP, Postgres, Redis and Kafka.
 
 ## `sdm sim`: deterministic simulators (to check theory against measurement)

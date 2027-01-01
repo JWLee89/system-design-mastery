@@ -20,6 +20,8 @@ const HELP: &str = "usage: sdm proxy --listen :P --upstream HOST:PORT [--admin :
     corrupt_rate      0-1 probability per chunk that one byte is flipped
     after_bytes_close close a connection after N bytes total (both directions; 0 = off)
     partition         true: new AND existing connections silently stop forwarding (data discarded)
+  --fault-schedule \"0s:healthy,30s:latency_ms=200;drop_rate=0.1,60s:healthy\"|FILE   timed fault changes (as POST /faults);
+    `healthy` = back to the startup faults, else key=value pairs joined by ';' applied on top of them
   Admin port defaults to none (no admin API) if --admin is omitted.";
 
 #[derive(Clone, Default, Debug)]
@@ -102,6 +104,7 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         return Ok(());
     }
     let (mut listen, mut upstream, mut admin) = (None, None, None);
+    let mut schedule = None;
     let mut f = Faults::default();
     let mut i = 0;
     while i < args.len() {
@@ -124,11 +127,13 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
             "listen" => listen = Some(v),
             "upstream" => upstream = Some(v),
             "admin" => admin = Some(v),
+            "fault-schedule" => schedule = Some(super::backend::parse_schedule(&v)?),
             _ => f.set(&k, &v).map_err(|e| format!("usage: {e}"))?,
         }
     }
     let listen = addr(&listen.ok_or("usage: --listen is required")?);
     let upstream = upstream.ok_or("usage: --upstream is required")?;
+    let base = f.clone();
     let sh = Arc::new(Shared { faults: Mutex::new(f), ctr: AtomicU64::new(0x5eed) });
     if let Some(a) = admin {
         let l = TcpListener::bind(addr(&a)).map_err(|e| format!("admin bind {a}: {e}"))?;
@@ -137,6 +142,25 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
             for s in l.incoming().flatten() {
                 let sh = sh.clone();
                 thread::spawn(move || admin_conn(s, &sh));
+            }
+        });
+    }
+    if let Some(sc) = schedule {
+        let sh = sh.clone();
+        let t0 = std::time::Instant::now();
+        thread::spawn(move || {
+            for (at, kv) in sc {
+                if let Some(w) = Duration::from_millis(at).checked_sub(t0.elapsed()) {
+                    thread::sleep(w);
+                }
+                let mut n = base.clone();
+                match kv.iter().try_for_each(|(k, v)| n.set(k, v)) {
+                    Ok(()) => {
+                        *sh.faults.lock().unwrap() = n;
+                        eprintln!("fault-schedule: t={at}ms {kv:?}");
+                    }
+                    Err(e) => eprintln!("fault-schedule: t={at}ms: {e}"),
+                }
             }
         });
     }

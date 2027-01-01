@@ -538,5 +538,5 @@ During S9, also fail the link instead of the region (`{"partition": true}` on th
 * `sdm load tcp --hold N --heartbeat 30s --silent-death 0.3` to hold N idle connections and simulate silent client death for the presence lab.
 * `sdm load ws` for the chat gateway labs and reconnect jitter policies.
 * `sdm util checksum --by-key-prefix` to produce per-hour, per-country checksums for the reconciliation job.
-* `sdm proxy --fault-schedule FILE` to apply timed faults without an external runner.
+* IMPLEMENTED: `sdm proxy --fault-schedule FILE` to apply timed faults without an external runner.
 * A fault for disk throttling and DNS responses (`sdm dns` stub resolver with TTL and failure modes) so scenarios 3 and 7 need no substitutes.
