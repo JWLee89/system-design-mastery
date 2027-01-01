@@ -725,7 +725,7 @@ rm -f rr.json lc.json
 
 Capabilities that would have made these labs tighter. They are not used above; the labs emulate them as stated.
 
-1. `sdm load http --retries N --retry-on 503,timeout`: client-side retries counted as separate attempts (lab 5 break-it needs a hand-written client).
+1. IMPLEMENTED: `sdm load http --retries N --retry-on 503,timeout`: client-side retries counted as separate attempts (lab 5 break-it needs a hand-written client).
 2. `sdm load http --mode closed --workers N --think-time D`: a closed-loop mode, so coordinated omission (lab 6) can be demonstrated without a hand-written client.
 3. `sdm load http --out-format raw`: one line per request (`intended_ts, start_ts, end_ts, status`), so percentiles by status and per-device histograms can be computed offline.
 4. `sdm sim queue --arrival-dist exp|const|batch:K|mmpp:...` for bursty arrivals (Kingman c_a^2 term, lab 2 break-it), and `--service-mix "p:dist,p:dist"` for class mixtures (lab 3 break-it).

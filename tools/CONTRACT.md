@@ -42,9 +42,10 @@ Options: `--rps R` (constant) or `--rps-profile "0s:100,30s:500,60s:100"` (piece
 `--body-file F`, `--header "K: V"` (repeatable), `--timeout 2s`, `--warmup 5s` (excluded from stats),
 `--keepalive on|off` (default on), `--report json|text` (default text), `--interval 1s` (prints per-interval stats),
 `--out FILE`.
+Retries: `--retry N` (alias `--retries`), `--retry-backoff exp:BASE_MS:MAX_MS[:jitter]`, `--retry-budget FRACTION|PCT%` (retries <= fraction of first attempts, global), `--retry-on 5xx,timeout,reset,connect,other,<code>` (default `5xx,timeout,reset`). Latency spans intended send to final outcome (backoff included); `--out` lines gain `attempts`.
 
 Report fields: `sent, completed, ok_2xx, status_counts{code:n}, errors{timeout,connect,reset,other},
-dropped_client, achieved_rps, latency_ms{min,mean,p50,p90,p99,p999,max}` (log-bucketed histogram, <=1% error),
+dropped_client, attempts, retries, retry_budget_exhausted, achieved_rps, latency_ms{min,mean,p50,p90,p99,p999,max}` (log-bucketed histogram, <=1% error),
 plus per-interval series. `sdm load tcp --addr HOST:PORT --payload-file F` provides the same for raw TCP echo.
 `sdm load sql` is NOT provided (use `pgbench`/language clients); labs state this.
 

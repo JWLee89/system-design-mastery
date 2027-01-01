@@ -500,7 +500,7 @@ Stop the proxies and services; `rcli flushall`.
 ## Tool requests
 
 * `sdm gen trace --kind shortener --zipf S --keyspace-from-file urls.csv`: make trace paths reference codes from a generated corpus so a replay matches your loaded data (Lab 1 currently depends on the trace's own key universe).
-* `sdm load http --retry N --retry-backoff exp:100ms --retry-budget 10%`: client-side retry policy for Lab 9.
+* IMPLEMENTED: `sdm load http --retry N --retry-backoff exp:100ms --retry-budget 10%`: client-side retry policy for Lab 9.
 * `sdm load ws` (WebSocket, N connections, message rate, reconnect with jitter) for Lab 5.
 * `sdm gen graph --out-degree-file` and `--post-rate-by-degree` to produce the posts side of Lab 4.
 * `sdm sim cache --policy tinylfu` and a `--trace-from-paths` helper that extracts the key column from `gen trace` output.

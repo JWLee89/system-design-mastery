@@ -912,6 +912,6 @@ Capabilities that would sharpen these labs but are **not** in `tools/CONTRACT.md
 2. `sdm backend`: a `GET /__admin/stats` field splitting `served` into `served_ok` and `served_error`, and counting requests whose response write failed because the client had gone (abandoned work).
 3. `sdm backend`: an outbound mode (`downstream URL`, attempts, timeout) so the labs would not need a hand-written `tier` service.
 4. `sdm load http`: a `--seed` flag and a per-request unique-header option (for example `--header "Idempotency-Key: {uuid}"`) so that Lab 10 and the project can drive many *distinct* idempotency keys at a controlled rate without a shell loop.
-5. `sdm load http`: a `--retries N --retry-budget PCT` client-side retry option, for reproducing client-driven retry storms (Lab 3, project S11) without a separate tool.
+5. IMPLEMENTED: `sdm load http`: a `--retries N --retry-budget PCT` client-side retry option, for reproducing client-driven retry storms (Lab 3, project S11) without a separate tool.
 6. `sdm proxy`: a fault `after_bytes_close_direction` (upstream-to-client or client-to-upstream), so that "commit succeeded, response lost" can be injected deterministically in Lab 10.
 7. IMPLEMENTED: `sdm util`: `sdm util slo --good-status 2xx --latency-ms 300 FILE` to compute SLI, burn rate and budget consumed from `--out` JSON-lines directly (Labs 1, 5 and the project currently use `jq`).

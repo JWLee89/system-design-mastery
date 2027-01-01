@@ -25,6 +25,9 @@ const HELP: &str = "usage: sdm load http --url http://HOST:PORT[/path] [options]
   --concurrency 256 (max in flight; excess scheduled requests count as dropped_client)
   --method GET  --path-file F | --trace F  --body-file F  --header \"K: V\" (repeatable)
   --timeout 2s  --keepalive on|off  --report json|text  --interval 1s  --out FILE (per-request JSON lines)
+  --retry N (alias --retries)  --retry-backoff exp:BASE_MS:MAX_MS[:jitter] (e.g. exp:100:2000:jitter or exp:100ms)
+  --retry-budget 0.1|10% (retries <= fraction of first attempts)  --retry-on 5xx,timeout,reset,connect,503 (default 5xx,timeout,reset)
+  Report adds attempts, retries, retry_budget_exhausted; latency still spans intended send -> final outcome incl. backoff.
 Open loop: requests are scheduled at the target rate regardless of responses; latency = completion - intended send.";
 
 const TCP_HELP: &str = "usage: sdm load tcp --addr HOST:PORT --payload-file F [options]
@@ -40,8 +43,80 @@ const TCP_FLAGS: &[&str] = &[
 
 const FLAGS: &[&str] = &[
     "url", "rps", "rps-profile", "duration", "concurrency", "method", "path-file", "trace", "body-file", "header", "timeout",
-    "warmup", "keepalive", "report", "interval", "out", "seed",
+    "warmup", "keepalive", "report", "interval", "out", "seed", "retry", "retries", "retry-backoff", "retry-budget", "retry-on",
 ];
+
+#[derive(Clone)]
+struct Retry {
+    max: u32,
+    base: f64,
+    cap: f64,
+    jitter: bool,
+    budget: f64,
+    s5xx: bool,
+    on: [bool; 4],
+    codes: Vec<u16>,
+}
+
+fn ms_or_dur(s: &str) -> Result<f64, String> {
+    match s.parse::<f64>() {
+        Ok(v) => Ok(v),
+        Err(_) => args::parse_duration(s).map(|d| d.as_secs_f64() * 1e3),
+    }
+}
+
+fn parse_retry(a: &Args) -> Result<Retry, String> {
+    let max = match (a.num::<u32>("retry")?, a.num::<u32>("retries")?) {
+        (Some(n), _) | (None, Some(n)) => n,
+        _ => 0,
+    };
+    let (mut base, mut cap, mut jitter) = (0.0, 0.0, false);
+    if let Some(b) = a.get("retry-backoff") {
+        let p: Vec<&str> = b.split(':').collect();
+        if p[0] != "exp" || p.len() < 2 {
+            return Err(format!("usage: --retry-backoff exp:BASE_MS:MAX_MS[:jitter], got '{b}'"));
+        }
+        base = ms_or_dur(p[1]).map_err(|e| format!("usage: --retry-backoff: {e}"))?;
+        cap = match p.get(2) {
+            Some(&"jitter") | None => base * 64.0,
+            Some(c) => ms_or_dur(c).map_err(|e| format!("usage: --retry-backoff: {e}"))?,
+        };
+        jitter = p.contains(&"jitter");
+    }
+    let budget = match a.get("retry-budget") {
+        None => f64::INFINITY,
+        Some(s) => match s.strip_suffix('%') {
+            Some(p) => p.parse::<f64>().map_err(|_| "usage: bad --retry-budget")? / 100.0,
+            None => s.parse::<f64>().map_err(|_| "usage: bad --retry-budget")?,
+        },
+    };
+    let (mut s5xx, mut on, mut codes) = (false, [false; 4], vec![]);
+    for t in a.get("retry-on").unwrap_or("5xx,timeout,reset").split(',') {
+        match t.trim() {
+            "5xx" => s5xx = true,
+            "timeout" => on[0] = true,
+            "connect" => on[1] = true,
+            "reset" => on[2] = true,
+            "other" => on[3] = true,
+            c => codes.push(c.parse().map_err(|_| format!("usage: bad --retry-on token '{c}'"))?),
+        }
+    }
+    Ok(Retry { max, base, cap, jitter, budget, s5xx, on, codes })
+}
+
+impl Retry {
+    fn wants(&self, r: &Result<u16, ErrKind>) -> bool {
+        match r {
+            Ok(c) => (self.s5xx && *c >= 500) || self.codes.contains(c),
+            Err(e) => self.on[*e as usize],
+        }
+    }
+    fn delay(&self, k: u32, rng: &mut Rng) -> Duration {
+        let d = (self.base * 2f64.powi(k as i32)).min(self.cap);
+        let d = if self.jitter { d * (rng.next_u64() % 10_000) as f64 / 10_000.0 } else { d };
+        Duration::from_secs_f64(d / 1e3)
+    }
+}
 
 pub fn run(argv: Vec<String>) -> Result<(), String> {
     match argv.first().map(|s| s.as_str()) {
@@ -84,6 +159,9 @@ struct Stats {
     status: BTreeMap<u16, u64>,
     errs: [u64; 4],
     hist: Hist,
+    attempts: u64,
+    retries: u64,
+    budget_ex: u64,
 }
 
 impl Stats {
@@ -109,6 +187,9 @@ impl Stats {
             self.errs[i] += o.errs[i];
         }
         self.hist.merge(&o.hist);
+        self.attempts += o.attempts;
+        self.retries += o.retries;
+        self.budget_ex += o.budget_ex;
     }
 }
 
@@ -178,6 +259,10 @@ fn http(a: &Args, tcp: bool) -> Result<(), String> {
         None => None,
     };
 
+    let retry = Arc::new(parse_retry(a)?);
+    let firsts = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let retried = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let seed0 = a.num::<u64>("seed")?.unwrap_or(42);
     let specs = Arc::new(specs);
     let inflight = Arc::new(AtomicUsize::new(0));
     let (tx, rx) = mpsc::channel::<Job>();
@@ -185,13 +270,15 @@ fn http(a: &Args, tcp: bool) -> Result<(), String> {
     let t0 = Instant::now();
     let ivl = interval.as_secs_f64();
     let mut handles = Vec::new();
-    for _ in 0..conc {
+    for wi in 0..conc {
+        let (retry, firsts, retried) = (retry.clone(), firsts.clone(), retried.clone());
         let (rx, specs, inflight, out) = (rx.clone(), specs.clone(), inflight.clone(), out.clone());
         let (headers, host_hdr, body) = (headers.clone(), host_hdr.clone(), body.clone());
         handles.push(std::thread::spawn(move || {
             let mut st = Stats::default();
             let mut conn = Conn::new(addr, timeout);
             let mut req = Vec::with_capacity(512);
+            let mut wrng = Rng(seed0 ^ (wi as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
             loop {
                 let job = { rx.lock().unwrap().recv() };
                 let Ok(job) = job else { break };
@@ -224,12 +311,30 @@ fn http(a: &Args, tcp: bool) -> Result<(), String> {
                 } else {
                     req.extend_from_slice(b"\r\n");
                 }
-                let r = if tcp { conn.echo(&req, keepalive).map(|_| 200) } else { conn.http(&req, sp.method == "HEAD", keepalive) };
+                let once = |conn: &mut Conn| if tcp { conn.echo(&req, keepalive).map(|_| 200) } else { conn.http(&req, sp.method == "HEAD", keepalive) };
+                firsts.fetch_add(1, SeqCst);
+                let (mut r, mut tries, mut denied) = (once(&mut conn), 1u64, 0u64);
+                while !tcp && (tries as u32) <= retry.max && retry.wants(&r) {
+                    if (retried.load(SeqCst) + 1) as f64 > retry.budget * firsts.load(SeqCst) as f64 {
+                        denied += 1;
+                        break;
+                    }
+                    retried.fetch_add(1, SeqCst);
+                    let d = retry.delay(tries as u32 - 1, &mut wrng);
+                    if !d.is_zero() {
+                        std::thread::sleep(d);
+                    }
+                    r = once(&mut conn);
+                    tries += 1;
+                }
                 inflight.fetch_sub(1, SeqCst);
                 let lat = t0.elapsed().saturating_sub(job.at);
                 let measured = job.at >= warmup;
                 if measured {
                     let i = ((job.at - warmup).as_secs_f64() / ivl) as usize;
+                    st.attempts += tries;
+                    st.retries += tries - 1;
+                    st.budget_ex += denied;
                     let iv = st.at(i);
                     iv.completed += 1;
                     let us = lat.as_micros() as u64;
@@ -255,7 +360,7 @@ fn http(a: &Args, tcp: bool) -> Result<(), String> {
                     };
                     let _ = writeln!(
                         o.lock().unwrap(),
-                        "{{\"t_ms\":{:.3},\"latency_ms\":{:.3},\"status\":{code},\"error\":\"{err}\",\"warmup\":{}}}",
+                        "{{\"t_ms\":{:.3},\"latency_ms\":{:.3},\"status\":{code},\"error\":\"{err}\",\"warmup\":{},\"attempts\":{tries}}}",
                         job.at.as_secs_f64() * 1e3,
                         lat.as_secs_f64() * 1e3,
                         !measured
@@ -352,8 +457,8 @@ fn report(s: &Stats, secs: f64, ivl: f64, json: bool, show_iv: bool, desc: &str)
         let st: Vec<String> = s.status.iter().map(|(c, n)| format!("\"{c}\":{n}")).collect();
         let _ = write!(
             o,
-            "{{\"sent\":{sent},\"completed\":{done},\"ok_2xx\":{ok},\"status_counts\":{{{}}},\"errors\":{{\"timeout\":{},\"connect\":{},\"reset\":{},\"other\":{}}},\"dropped_client\":{dropped},\"achieved_rps\":{:.2},\"latency_ms\":{{\"min\":{:.3},\"mean\":{:.3},\"p50\":{:.3},\"p90\":{:.3},\"p99\":{:.3},\"p999\":{:.3},\"max\":{:.3}}},\"intervals\":[",
-            st.join(","), s.errs[0], s.errs[1], s.errs[2], s.errs[3], done as f64 / secs,
+            "{{\"sent\":{sent},\"completed\":{done},\"ok_2xx\":{ok},\"status_counts\":{{{}}},\"errors\":{{\"timeout\":{},\"connect\":{},\"reset\":{},\"other\":{}}},\"dropped_client\":{dropped},\"attempts\":{},\"retries\":{},\"retry_budget_exhausted\":{},\"achieved_rps\":{:.2},\"latency_ms\":{{\"min\":{:.3},\"mean\":{:.3},\"p50\":{:.3},\"p90\":{:.3},\"p99\":{:.3},\"p999\":{:.3},\"max\":{:.3}}},\"intervals\":[",
+            st.join(","), s.errs[0], s.errs[1], s.errs[2], s.errs[3], s.attempts, s.retries, s.budget_ex, done as f64 / secs,
             ms(h.min()), h.mean() / 1000.0, q(0.5), q(0.9), q(0.99), q(0.999), ms(h.max())
         );
         for (i, v) in s.iv.iter().enumerate() {
@@ -368,6 +473,7 @@ fn report(s: &Stats, secs: f64, ivl: f64, json: bool, show_iv: bool, desc: &str)
     } else {
         let _ = writeln!(o, "load: {desc}");
         let _ = writeln!(o, "sent={sent} completed={done} ok_2xx={ok} dropped_client={dropped} achieved_rps={:.1}", done as f64 / secs);
+        let _ = writeln!(o, "attempts={} retries={} retry_budget_exhausted={}", s.attempts, s.retries, s.budget_ex);
         let st: Vec<String> = s.status.iter().map(|(c, n)| format!("{c}:{n}")).collect();
         let _ = writeln!(o, "status: {}", st.join(" "));
         let _ = writeln!(o, "errors: timeout={} connect={} reset={} other={}", s.errs[0], s.errs[1], s.errs[2], s.errs[3]);
