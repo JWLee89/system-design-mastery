@@ -625,4 +625,4 @@ Capabilities that would have made these labs simpler. They are not in `tools/CON
 3. `sdm sim queue --burst "at=..,len=..,rate=.."` (burst arrivals) so lab 5's burst arithmetic can be checked in the simulator before the live run.
 4. A stateful `sdm backend --mode ledger` that implements `POST /charge` with `Idempotency-Key` semantics, stores outcomes, and exposes `/__admin/ledger` for audit (the saga lab and the project need a downstream with real, auditable state; learners write their own for the project).
 5. `sdm gen events --key-skew zipf:S --users N` (a keyed, skewed event stream), instead of deriving keys from `gen orders`.
-6. `sdm util checksum --columns` to hash a subset of CSV columns without preprocessing with `cut`.
+6. IMPLEMENTED: `sdm util checksum --columns` to hash a subset of CSV columns without preprocessing with `cut`.

@@ -88,7 +88,7 @@ Response header `X-Backend: NAME`. Stats: served, in_flight, queue_depth, reject
 
 * `sdm util histogram FILE|-`  : reads one number per line, prints percentiles.
 * `sdm util tail-lat --window 1s` : reads `load --out` JSON-lines and prints per-window percentiles.
-* `sdm util checksum FILE` : order-independent row checksum (xor of per-row hashes) for verifying that
+* `sdm util checksum FILE [--skip-header] [--columns N,M]` : `--columns` hashes only those 1-based CSV columns (column order in the flag is irrelevant; plain comma split, no quoting). Order-independent row checksum (xor of per-row hashes) for verifying that
   data survived replication/migration/failover.
 * `sdm util slo [FILE|-] [--latency-ms T] [--good-status 2xx] [--target 0.999]` : reads `load --out` JSON lines (warmup skipped; transport errors are bad) or one latency per line; prints total/good/bad counts, SLI, budget consumed, burn rate.
 * `sdm util burn --slo 0.999|99.9 (--error-ratio E | --file F [--interval 1m]) [--window 30d]` : burn rate = E/(1-SLO), time to exhaust the budget, fast (1h, 14.4x) and slow (6h, 6x) alert verdicts (FILE = per-interval ratios; windows are trailing means).

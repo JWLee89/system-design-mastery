@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 const HELP: &str = "usage: sdm util <histogram|checksum|wait-http|tail-lat|slo|burn> ...
   histogram FILE|-            one number per line -> count,min,mean,p50,p90,p99,p999,max
-  checksum FILE|- [--skip-header]   order-independent: xor of per-row 64-bit hashes + row count
+  checksum FILE|- [--skip-header] [--columns N,M]   (1-based CSV columns, subset hashed in the listed order-independent set)   order-independent: xor of per-row 64-bit hashes + row count
   wait-http URL [--timeout 30s] [--interval 200ms]   block until URL returns 2xx (exit 1 on timeout)
   tail-lat [FILE|-] [--window 1s]   reads `sdm load --out` JSON lines ({\"t_ms\":..,\"latency_ms\":..})
   slo [FILE|-] [--latency-ms T] [--good-status 2xx|200|5xx..] [--target 0.999]   FILE = load --out JSON lines or one latency per line; prints sli + error-budget consumed
@@ -113,7 +113,12 @@ fn row_hash(b: &[u8]) -> u64 {
     h ^ (h >> 29)
 }
 
-pub(crate) fn checksum_reader(mut r: impl BufRead, skip_header: bool) -> Result<(u64, u64), String> {
+pub(crate) fn checksum_reader(r: impl BufRead, skip_header: bool) -> Result<(u64, u64), String> {
+    checksum_cols(r, skip_header, &[])
+}
+
+/// `cols` are 1-based CSV column numbers (sorted, so `--columns 3,1` == `1,3`); empty = whole row.
+pub(crate) fn checksum_cols(mut r: impl BufRead, skip_header: bool, cols: &[usize]) -> Result<(u64, u64), String> {
     let (mut x, mut n) = (0u64, 0u64);
     let mut buf = Vec::new();
     let mut first = true;
@@ -130,14 +135,31 @@ pub(crate) fn checksum_reader(mut r: impl BufRead, skip_header: bool) -> Result<
             continue;
         }
         first = false;
-        x ^= row_hash(&buf);
+        if cols.is_empty() {
+            x ^= row_hash(&buf);
+        } else {
+            let line = String::from_utf8_lossy(&buf);
+            let f: Vec<&str> = line.split(',').collect();
+            let mut k = Vec::new();
+            for &c in cols {
+                k.extend_from_slice(f.get(c - 1).ok_or_else(|| format!("row {} has no column {c}", n + 1))?.as_bytes());
+                k.push(b',');
+            }
+            x ^= row_hash(&k);
+        }
         n += 1;
     }
     Ok((x, n))
 }
 
 fn checksum(pos: &[String], f: &[(String, String)]) -> Result<(), String> {
-    let (x, n) = checksum_reader(open(pos)?, flag(f, "skip-header").is_some())?;
+    let mut cols: Vec<usize> = match flag(f, "columns") {
+        Some(c) => c.split(',').map(|x| x.trim().parse().ok().filter(|&n| n > 0).ok_or(format!("usage: bad --columns '{c}' (1-based, comma separated)"))).collect::<Result<_, _>>()?,
+        None => vec![],
+    };
+    cols.sort_unstable();
+    cols.dedup();
+    let (x, n) = checksum_cols(open(pos)?, flag(f, "skip-header").is_some(), &cols)?;
     println!("rows={n} checksum={x:016x}");
     Ok(())
 }
@@ -315,6 +337,9 @@ mod tests {
         assert_eq!(a.1, 3);
         assert_ne!(a.0, checksum_reader("a,1\nb,2\nc,4\n".as_bytes(), false).unwrap().0);
         assert_eq!(checksum_reader("h\na,1\n".as_bytes(), true).unwrap().1, 1);
+        let c = |t: &str, k: &[usize]| checksum_cols(t.as_bytes(), false, k).unwrap().0;
+        assert_eq!(c("a,1,x\n", &[1, 3]), c("a,2,x\n", &[1, 3]));
+        assert_ne!(c("a,1,x\n", &[1, 3]), c("a,1,y\n", &[1, 3]));
     }
     #[test]
     fn percentiles() {
