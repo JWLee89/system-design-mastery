@@ -3,11 +3,13 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
-const HELP: &str = "usage: sdm util <histogram|checksum|wait-http|tail-lat> ...
+const HELP: &str = "usage: sdm util <histogram|checksum|wait-http|tail-lat|slo|burn> ...
   histogram FILE|-            one number per line -> count,min,mean,p50,p90,p99,p999,max
   checksum FILE|- [--skip-header]   order-independent: xor of per-row 64-bit hashes + row count
   wait-http URL [--timeout 30s] [--interval 200ms]   block until URL returns 2xx (exit 1 on timeout)
-  tail-lat [FILE|-] [--window 1s]   reads `sdm load --out` JSON lines ({\"t_ms\":..,\"latency_ms\":..})";
+  tail-lat [FILE|-] [--window 1s]   reads `sdm load --out` JSON lines ({\"t_ms\":..,\"latency_ms\":..})
+  slo [FILE|-] [--latency-ms T] [--good-status 2xx|200|5xx..] [--target 0.999]   FILE = load --out JSON lines or one latency per line; prints sli + error-budget consumed
+  burn --slo 0.999|99.9 (--error-ratio E | --file F [--interval 1m]) [--window 30d]   burn rate, time-to-exhaust, 1h/6h fast(14.4)/slow(6) alert verdicts";
 
 pub fn run(args: Vec<String>) -> Result<(), String> {
     let Some((sub, rest)) = args.split_first() else {
@@ -24,6 +26,8 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         "checksum" => checksum(&pos, &flags),
         "wait-http" => wait_http(&pos, &flags),
         "tail-lat" => tail_lat(&pos, &flags),
+        "slo" => slo(&pos, &flags),
+        "burn" => burn(&flags),
         o => Err(format!("usage: unknown util subcommand '{o}'")),
     }
 }
@@ -216,6 +220,90 @@ fn tail_lat(pos: &[String], f: &[(String, String)]) -> Result<(), String> {
     Ok(())
 }
 
+fn json_str<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let pat = format!("\"{key}\":\"");
+    let i = line.find(&pat)? + pat.len();
+    Some(&line[i..i + line[i..].find('"')?])
+}
+
+fn status_ok(spec: &str, code: f64) -> bool {
+    let c = code as u32;
+    match spec.strip_suffix("xx").and_then(|d| d.parse::<u32>().ok()) {
+        Some(d) => c / 100 == d,
+        None => spec.split(',').any(|x| x.parse::<u32>() == Ok(c)),
+    }
+}
+
+fn slo_target(s: &str) -> Result<f64, String> {
+    let v: f64 = s.parse().map_err(|_| format!("usage: bad slo '{s}'"))?;
+    let v = if v > 1.0 { v / 100.0 } else { v };
+    if v <= 0.0 || v >= 1.0 { return Err("usage: slo must be in (0,1) or (0,100)".into()); }
+    Ok(v)
+}
+
+fn slo(pos: &[String], f: &[(String, String)]) -> Result<(), String> {
+    let lat: Option<f64> = flag(f, "latency-ms").map(|s| s.parse().map_err(|_| "usage: bad --latency-ms")).transpose()?;
+    let gs = flag(f, "good-status").unwrap_or("2xx");
+    let target = slo_target(flag(f, "target").unwrap_or("0.999"))?;
+    let (mut good, mut total, mut bad_lat, mut bad_st) = (0u64, 0u64, 0u64, 0u64);
+    for line in open(pos)?.lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        let t = line.trim();
+        if t.is_empty() || t.contains("\"warmup\":true") { continue; }
+        let (l, st) = if t.starts_with('{') {
+            let Some(l) = json_num(t, "latency_ms") else { continue };
+            (l, json_num(t, "status").unwrap_or(0.0))
+        } else {
+            (t.parse::<f64>().map_err(|_| format!("not a number: '{t}'"))?, 200.0)
+        };
+        total += 1;
+        let sok = status_ok(gs, st) && json_str(t, "error").is_none_or(|e| e.is_empty());
+        let lok = lat.is_none_or(|m| l <= m);
+        if !sok { bad_st += 1 } else if !lok { bad_lat += 1 } else { good += 1 }
+    }
+    if total == 0 { return Err("no input requests".into()); }
+    let sli = good as f64 / total as f64;
+    let burn = (1.0 - sli) / (1.0 - target);
+    println!("total={total} good={good} bad_status={bad_st} bad_latency={bad_lat}");
+    println!("sli={sli:.6} target={target} budget_consumed={:.1}% burn_rate={burn:.2} met={}", burn * 100.0, sli >= target);
+    Ok(())
+}
+
+fn burn(f: &[(String, String)]) -> Result<(), String> {
+    let target = slo_target(flag(f, "slo").ok_or("usage: burn needs --slo")?)?;
+    let win = dur_flag(f, "window", 30 * 86_400_000)? as f64;
+    let b = 1.0 - target;
+    let rep = |name: &str, e: f64, thr: f64| {
+        let r = e / b;
+        let tte = if r > 0.0 { fmt_ms(win / r) } else { "never".into() };
+        println!("{name}: error_ratio={e:.6} burn_rate={r:.2} time_to_exhaust={tte} alert={}", if r >= thr { "FIRE" } else { "ok" });
+    };
+    let (e1, e6, mx);
+    if let Some(e) = flag(f, "error-ratio") {
+        let e: f64 = e.parse().map_err(|_| "usage: bad --error-ratio")?;
+        (e1, e6, mx) = (e, e, e);
+    } else if let Some(p) = flag(f, "file") {
+        let iv = dur_flag(f, "interval", 60_000)?.max(1) as f64;
+        let v: Vec<f64> = std::fs::read_to_string(p).map_err(|e| format!("cannot open {p}: {e}"))?
+            .lines().filter_map(|l| l.trim().parse().ok()).collect();
+        if v.is_empty() { return Err("no input ratios".into()); }
+        let tail = |ms: f64| { let n = ((ms / iv).ceil() as usize).clamp(1, v.len()); v[v.len() - n..].iter().sum::<f64>() / n as f64 };
+        (e1, e6, mx) = (tail(3_600_000.0), tail(21_600_000.0), v.iter().cloned().fold(0.0, f64::max));
+        println!("intervals={} mean_error_ratio={:.6} max_interval_ratio={mx:.6}", v.len(), v.iter().sum::<f64>() / v.len() as f64);
+    } else { return Err("usage: burn needs --error-ratio E or --file F".into()); }
+    let _ = mx;
+    println!("slo={target:.5} error_budget={b:.6} window={}", fmt_ms(win));
+    rep("overall(now)", e1, f64::INFINITY);
+    rep("fast(1h, page>=14.4x)", e1, 14.4);
+    rep("slow(6h, ticket>=6x)", e6, 6.0);
+    Ok(())
+}
+
+fn fmt_ms(ms: f64) -> String {
+    let h = ms / 3_600_000.0;
+    if h >= 48.0 { format!("{:.1}d", h / 24.0) } else if h >= 1.0 { format!("{h:.1}h") } else { format!("{:.1}m", ms / 60_000.0) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,6 +320,11 @@ mod tests {
     fn percentiles() {
         let mut v: Vec<f64> = (1..=100).map(|x| x as f64).collect();
         assert!(summarize(&mut v).contains("p50=50 p90=90 p99=99"));
+    }
+    #[test]
+    fn slo_parts() {
+        assert!(status_ok("2xx", 204.0) && !status_ok("2xx", 503.0) && status_ok("200,201", 201.0));
+        assert!((slo_target("99.9").unwrap() - 0.999).abs() < 1e-12);
     }
     #[test]
     fn json() {

@@ -813,6 +813,6 @@ Features that would make these labs cleaner. Not implemented, not used above; do
 * `sdm load http --header-gen "traceparent: otel"`: a fresh valid `traceparent` per request, and a way to print the trace id of the slowest request, to link the load generator to traces.
 * `sdm load http --report prom`: write the generator's own results as a Prometheus textfile or push them, to compare "ground truth" and server-side series on one Grafana dashboard.
 * `sdm backend --fault-schedule "at=2m,len=8m,error_rate=0.02"`: scripted fault timelines so labs 5 and 8 and the game day need no helper scripts.
-* `sdm util burn --slo 99.9 --window 30d --error-ratio 0.02`: the burn-rate and time-to-exhaustion calculator from README 8.2 as a CLI, plus a `--simulate` mode that replays an outage against a rule set.
+* IMPLEMENTED: `sdm util burn --slo 99.9 --window 30d --error-ratio 0.02`: the burn-rate and time-to-exhaustion calculator from README 8.2 as a CLI, plus a `--simulate` mode that replays an outage against a rule set.
 * `sdm gen logs`: structured log lines with controllable PII leakage (emails, tokens) for the redaction exercise in lab 9, and a seeded stream for the sampling analysis.
 * `sdm util tail-lat` support for histogram exposition diffs, to check bucket-boundary error offline.

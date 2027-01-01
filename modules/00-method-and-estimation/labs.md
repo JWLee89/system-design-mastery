@@ -1022,7 +1022,7 @@ Capabilities that would have made these labs simpler. Not invented in the labs; 
    `errors`), plus a `p95` field. The labs read fields named in CONTRACT.md; a published schema removes guesswork.
 3. `sdm util tail-lat` input convention: state whether it reads stdin or takes FILE, and its output columns.
 4. `sdm load http --fanout N` (issue N parallel calls per scheduled request and report the max latency) for Lab 9.
-5. `sdm util slo-calc` (good, total, SLO, window to burn rate and budget) and an `--slo-latency-ms T` option on `load` that
+5. IMPLEMENTED: `sdm util slo-calc` (good, total, SLO, window to burn rate and budget) and an `--slo-latency-ms T` option on `load` that
    reports the fraction under T for Lab 8.
 6. `sdm gen ... --stats` (print bytes per row, per-column byte share and skew summary instead of requiring `cut`, `sort`).
 7. A statement in CONTRACT.md of how `sdm proxy` applies `latency_ms` (per direction, per chunk, or per connection), and
